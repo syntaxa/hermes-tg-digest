@@ -138,8 +138,22 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         parts = render_parts(text, rows, max_images=1)
         self.assertEqual([p['images'] for p in parts], [['rich-media/one.jpg'], ['rich-media/two.jpg']])
         self.assertTrue(all(f'<h2><a href="{URL}">Источник</a></h2>' in p['html'] for p in parts))
+        self.assertNotIn('<hr>', parts[0]['html'])
+        self.assertTrue(parts[1]['html'].endswith('<img src="tg://photo?id=p1">\n<hr>'))
         with self.assertRaisesRegex(ValueError, 'every source link'):
             render_parts(TEXT, rows)
+
+    def test_divider_follows_each_completed_channel_and_counts_as_block(self):
+        second = 'https://t.me/second'
+        rows = [ROW, dict(ROW, link=f'{URL}/2'), dict(ROW, channel_id=11, channel_url=second, link=f'{second}/1')]
+        text = TEXT + f'\n<a href="{URL}/2">Второй</a>\nКонец первого.\n<a href="{second}/1">Третий</a>\nКонец второго.'
+        [part] = render_parts(text, rows)
+        self.assertEqual(part['html'].count('<hr>'), 2)
+        self.assertIn(f'<p>Конец первого.</p>\n<hr>\n<h2><a href="{second}">', part['html'])
+        self.assertTrue(part['html'].endswith('<p>Конец второго.</p>\n<hr>'))
+        split = render_parts(text, rows, max_blocks=8)
+        self.assertEqual(len(split), 2)
+        self.assertTrue(all(p['html'].endswith('\n<hr>') for p in split))
 
     async def test_avatar_create_recovery_change_and_no_reupload(self):
         with tempfile.TemporaryDirectory() as temporary:

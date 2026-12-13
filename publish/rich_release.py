@@ -74,7 +74,7 @@ def render_parts(text, rows, *, max_text=32768, max_images=50, max_blocks=500):
     header = ['<h1>Дайджест каналов</h1>', f'<p>{escape(date)}</p>']
     parts = []
     blocks, images, sources = header.copy(), [], []
-    for row, title, summary in entries:
+    for index, (row, title, summary) in enumerate(entries):
         cid, url = row['channel_id'], row['channel_url']
         if type(cid) is not int or cid <= 0 or not re.fullmatch(r'https://t\.me/(?:[A-Za-z0-9_]+|c/[0-9]+)', url) or not re.fullmatch(re.escape(url) + r'/[0-9]+', row['link']):
             raise ValueError('invalid channel source')
@@ -82,6 +82,8 @@ def render_parts(text, rows, *, max_text=32768, max_images=50, max_blocks=500):
         if not summary:
             raise ValueError(f'missing summary for {row["link"]}')
         image = row.get('image')
+        # A channel can span several messages; close it only after its last post.
+        closes_channel = index + 1 == len(entries) or entries[index + 1][0]['channel_id'] != cid
         for attempt in range(2):
             group = not sources or sources[-1] != source
             addon = []
@@ -90,6 +92,8 @@ def render_parts(text, rows, *, max_text=32768, max_images=50, max_blocks=500):
             addon.extend((f'<h3><a href="{escape(row["link"])}">{escape(title)}</a></h3>', f'<p>{escape(" ".join(summary))}</p>'))
             if image:
                 addon.append(f'<img src="tg://photo?id=p{len(images) + 1}">')
+            if closes_channel:
+                addon.append('<hr>')
             combined = '\n'.join(blocks + addon)
             if (len(combined.encode('utf-16-le')) // 2 <= max_text and len(blocks) + len(addon) <= max_blocks and len(images) + bool(image) <= max_images):
                 if group and source in sources:
