@@ -9,7 +9,7 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "telethon>=1.38",
+    "telethon>=1.44",
     "qrcode[pil]>=7.4",
     "python-dotenv>=1.0",
 ]

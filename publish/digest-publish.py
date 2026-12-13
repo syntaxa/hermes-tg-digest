@@ -3,7 +3,7 @@
 import asyncio, sys, re, os, json, shutil, time
 from pathlib import Path
 from datetime import datetime, timezone
-from telethon import TelegramClient
+from telethon import TelegramClient, utils
 from telethon.tl.types import PeerChannel
 
 # --- Configuration -----------------------------------------------------------
@@ -369,6 +369,16 @@ async def send_digest(client, entity) -> bool:
     if md_converted:
         print(f"  ↳ Markdown→HTML: {md_converted} conversion(s)")
 
+    if cfg.get('rich_messages') is True:
+        from rich_release import publish_release
+
+        data_files = sorted(p for p in (BASE / 'data').glob('*.json') if re.fullmatch(r'\d{4}-\d{2}-\d{2}', p.stem))
+        if not data_files:
+            raise RuntimeError('Rich Message requires the source JSON for this release')
+        rows = json.loads(data_files[-1].read_text(encoding='utf-8'))
+        await publish_release(client, entity, BASE, text, rows)
+        return True
+
     chunks = split_digest(text)
     for i, chunk in enumerate(chunks, 1):
         await client.send_message(entity, chunk, parse_mode="html", link_preview=False)
@@ -455,7 +465,7 @@ async def main():
     client = TelegramClient(str(BOT_SESSION), api_id, api_hash)
     await client.start(bot_token=bot_token)
 
-    entity = await client.get_entity(PeerChannel(TARGET_CHANNEL_ID))
+    entity = await client.get_entity(PeerChannel(utils.resolve_id(int(TARGET_CHANNEL_ID))[0]))
 
     # 1. Send the digest (if available)
     digest_sent = await send_digest(client, entity)

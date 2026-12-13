@@ -10,21 +10,27 @@ from telethon import TelegramClient, functions, types, utils
 from telethon.sessions import MemorySession
 
 
-def heading_html(text, avatars):
+def heading_html(text, avatars, *, preserve_position=False):
     emoji = None
+    was_prefix = False
     if isinstance(text, types.TextConcat):
-        link, space, emoji = text.texts
+        first, space, last = text.texts
+        was_prefix = isinstance(first, types.TextCustomEmoji)
+        emoji, link = (first, last) if was_prefix else (last, first)
         if not isinstance(space, types.TextPlain) or space.text != ' ' or not isinstance(emoji, types.TextCustomEmoji):
             raise ValueError('unsupported channel heading')
     else:
         link = text
+    if not isinstance(link, types.TextUrl):
+        raise ValueError('unsupported channel link')
     html = link_html(link)
     custom = avatars.get(link.url, (emoji.document_id, emoji.alt) if emoji else None)
     if custom:
         document_id, alt = custom
         if type(document_id) is not int or document_id <= 0 or not isinstance(alt, str) or not alt:
             raise ValueError(f'invalid avatar for {link.url}')
-        html += f' <tg-emoji emoji-id="{document_id}">{escape(alt)}</tg-emoji>'
+        icon = f'<tg-emoji emoji-id="{document_id}">{escape(alt)}</tg-emoji>'
+        html = f'{icon} {html}' if not preserve_position or was_prefix else f'{html} {icon}'
     return html, link.url, custom[0] if custom else None
 
 
@@ -34,7 +40,7 @@ def link_html(text):
     return f'<a href="{escape(text.url, quote=True)}">{escape(text.text.text)}</a>'
 
 
-def render(rich, avatars):
+def render(rich, avatars, *, preserve_position=False):
     if not rich or rich.part:
         raise ValueError('expected a complete Rich Message')
     blocks, files, state = [], [], {}
@@ -44,7 +50,7 @@ def render(rich, avatars):
             tag = 'h1' if isinstance(block, types.PageBlockHeading1) else 'p'
             blocks.append(f'<{tag}>{escape(block.text.text)}</{tag}>')
         elif isinstance(block, types.PageBlockHeading2):
-            html, url, avatar = heading_html(block.text, avatars)
+            html, url, avatar = heading_html(block.text, avatars, preserve_position=preserve_position)
             if url in state:
                 raise ValueError(f'duplicate channel heading: {url}')
             state[url] = avatar
@@ -98,14 +104,14 @@ async def run(args):
 
         original = await read()
         expected, files, state = render(original, avatars)
-        old, _, _ = render(original, {})
+        old, _, _ = render(original, {}, preserve_position=True)
         print(f'{args.channel} / {args.message_id}: {len(avatars)} requested avatars, {len(files)} illustrations')
         if not args.apply or old == expected:
             print('Preview only' if not args.apply else 'Already up to date')
             return
         rich = types.InputRichMessageHTML(expected, rtl=original.rtl, noautolink=True, files=files or None)
         await client(functions.messages.EditMessageRequest(peer, args.message_id, rich_message=rich))
-        verified, images, actual = render(await read(), {})
+        verified, images, actual = render(await read(), {}, preserve_position=True)
         if verified != expected or actual != state or [f.photo.id for f in images] != [f.photo.id for f in files]:
             raise RuntimeError('Telegram accepted the edit, but readback differs; inspect before retrying')
         print(f'Verified edited message {args.message_id}')

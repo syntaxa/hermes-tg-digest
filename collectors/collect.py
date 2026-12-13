@@ -161,7 +161,14 @@ async def collect_posts():
     since = datetime.now(timezone.utc) - timedelta(hours=24)
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
+    rich_mode = cfg.get('rich_messages') is True
     all_posts = []
+    sources = []
+    if rich_mode:
+        if __package__:
+            from .rich_sources import collect_rich, source_snapshot, write_snapshot
+        else:
+            from rich_sources import collect_rich, source_snapshot, write_snapshot
 
     for ch in channels:
         channel_id = ch.get("id") if isinstance(ch, dict) else ch
@@ -169,6 +176,13 @@ async def collect_posts():
 
         try:
             entity = await client.get_entity(channel_id)
+            if rich_mode:
+                source = source_snapshot(entity)
+                posts = await collect_rich(client, entity, since, BASE_DIR, today)
+                all_posts.extend(posts)
+                sources.append(source)
+                print(f"  ✓ {channel_id}: {len(posts)} posts", file=sys.stderr)
+                continue
             posts = []
             async for msg in client.iter_messages(
                 entity, offset_date=since, reverse=True
@@ -204,14 +218,22 @@ async def collect_posts():
             print(f"  ✓ {entity.title}: {len(posts)} posts", file=sys.stderr)
 
         except errors.FloodWaitError as e:
+            if rich_mode:
+                raise
             print(f"  ⏳ Flood wait {e.seconds}s — skipping {channel_id}", file=sys.stderr)
         except Exception as e:
+            if rich_mode:
+                raise
             print(f"  ✗ {channel_id}: {type(e).__name__}: {e}", file=sys.stderr)
 
     # save
     data_file = DATA_DIR / f"{today}.json"
-    with open(data_file, "w", encoding="utf-8") as f:
-        json.dump(all_posts, f, ensure_ascii=False, indent=2)
+    if rich_mode:
+        write_snapshot(BASE_DIR / 'rich-sources.json', list({s['channel_id']: s for s in sources}.values()))
+        write_snapshot(data_file, all_posts)
+    else:
+        with open(data_file, "w", encoding="utf-8") as f:
+            json.dump(all_posts, f, ensure_ascii=False, indent=2)
     print(f"✅ Saved {len(all_posts)} posts to {data_file}", file=sys.stderr)
 
     # cleanup: keep only last 2 days
